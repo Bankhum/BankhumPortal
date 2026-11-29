@@ -139,7 +139,7 @@ canvas{cursor:pointer}
 #top .tclock{display:flex;align-items:center;gap:8px;white-space:nowrap}
 #top .tclock b{font-size:15px}#top #tTime{font-size:20px;font-variant-numeric:tabular-nums;letter-spacing:.03em}
 #top .tdate{position:relative;cursor:pointer;border-bottom:1px dashed currentColor}#top .tdate input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}#top #tDay small{font-size:12px;font-weight:600;opacity:.85}
-#top .badge{font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px;background:var(--amber);color:#3b2600}#top .badge.live{background:#dc2626;color:#fff}
+#top .badge{font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px;background:var(--amber);color:#3b2600}#top .badge.live{background:#dc2626;color:#fff}#top .badge.live.off{background:#334155;color:#fff}
 #top .mode{font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 10px;white-space:nowrap;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25)}
 #top .mode i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:#cbd5e1}
 #top .mode.sis i{background:#4ade80}
@@ -521,12 +521,15 @@ const kgAt = m => { if (m < 510 || m >= 930) return null; let k = null; for (con
 const isKG = c => c.startsWith('อ');
 const NAMED_T = Object.keys(FULLNAME);
 const DAYS = ['จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์'];
+// เวลาไทย (Asia/Bangkok) เสมอ ไม่ขึ้นกับโซนเวลาของเครื่องที่เปิดเว็บ
+const bkkNow = () => { try { const d = new Date(new Date().toLocaleString('en-US', {timeZone: 'Asia/Bangkok'})); if (!isNaN(d)) return d; } catch (e) {} return new Date(); };
+const WEEK_TH = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
 // ?date=YYYY-MM-DD = ดูข้อมูลจริงย้อนหลังของวันนั้น (เฉพาะวันจันทร์–ศุกร์ ก่อนวันนี้) · ไม่ใส่ = วันนี้
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const PAST = (() => { const q = new URLSearchParams(location.search).get('date') || ''; if (!/^\d{4}-\d\d-\d\d$/.test(q) || q >= ymd(new Date())) return null;
+const PAST = (() => { const q = new URLSearchParams(location.search).get('date') || ''; if (!/^\d{4}-\d\d-\d\d$/.test(q) || q >= ymd(bkkNow())) return null;
   const w = new Date(q + 'T12:00:00').getDay(); return w >= 1 && w <= 5 ? q : null; })();
 const thDate = q => new Date(q + 'T12:00:00').toLocaleDateString('th-TH', {weekday: 'short', day: 'numeric', month: 'short', year: '2-digit'});
-let day = (() => { if (PAST) return new Date(PAST + 'T12:00:00').getDay() - 1; const q = +new URLSearchParams(location.search).get('d'); if (q >= 1 && q <= 5) return q - 1; const d = new Date().getDay(); return d >= 1 && d <= 5 ? d-1 : 0; })();
+let day = (() => { if (PAST) return new Date(PAST + 'T12:00:00').getDay() - 1; const q = +new URLSearchParams(location.search).get('d'); if (q >= 1 && q <= 5) return q - 1; const d = bkkNow().getDay(); return d >= 1 && d <= 5 ? d-1 : 0; })();
 const lesson = (c, p) => {
   if (!REAL[c]) { const cn = NAMED_T.find(t => tslot(t, p)?.[1] === c); if (cn) return {sub: tslot(cn, p)[0], tea: cn, where: 'Kindergarten'};
     const k = kgAt([510,570,630,750,810,870][p]); return {sub: k[1], tea: 'ครูอนุบาล', where: k[2] === 'Canteen' ? 'Canteen' : 'Kindergarten'}; }
@@ -592,7 +595,7 @@ const LATE = 470; // สแกนหลัง 07:50 = สาย
 const DataAdapter = {
   status: 'off', message: '', updated: null,
   async loadTodayScans(){
-    const wd = new Date().getDay(); if (!PAST && (wd < 1 || wd > 5 || day !== wd - 1)) { this.message = 'ดูวันอื่นที่ไม่ใช่วันนี้ ใช้ข้อมูลจำลอง'; return null; }
+    const wd = bkkNow().getDay(); if (!PAST && (wd < 1 || wd > 5 || day !== wd - 1)) { this.message = 'ดูวันอื่นที่ไม่ใช่วันนี้ ใช้ข้อมูลจำลอง'; return null; }
     try { const c = new AbortController(); setTimeout(() => c.abort(), 7000);   // ฝั่งเซิร์ฟเวอร์รอ SIS/สารบรรณได้ถึง 4 วินาที
       const r = await fetch('/sim-feed' + (PAST ? '?date=' + PAST : ''), {signal: c.signal}), d = await r.json().catch(() => ({}));
       if (r.status === 503) { this.status = 'unconfigured'; this.message = 'ยังไม่ได้เปิดใช้การเชื่อม SIS'; return null; }
@@ -3427,32 +3430,43 @@ function applyXrayAll(){ for (const n in zones) setXray(n, xrayAll || n === sele
 
 /* ---------- UI ---------- */
 const $ = id => document.getElementById(id);
-const slider = $('time'); { const q = +new URLSearchParams(location.search).get('t'), n = new Date(), now = n.getHours()*60 + n.getMinutes();
+const slider = $('time'); { const q = +new URLSearchParams(location.search).get('t'), n = bkkNow(), now = n.getHours()*60 + n.getMinutes();
   // เปิดดูวันนี้ในเวลาเรียน → เริ่มที่เวลาปัจจุบัน จะได้เห็นครูที่ลงเวลาแล้วทันที (นอกเวลาเรียนเริ่ม 07:00 เหมือนเดิม)
   if (q >= 355 && q <= 1000) slider.value = q; else if (!PAST && n.getDay() === day + 1 && now >= 360 && now <= 1000) slider.value = now; }
 let playing = true, simMin = +slider.value, lastKey = '', speed = [.1, 1, 3, 10].includes(+new URLSearchParams(location.search).get('s')) ? +new URLSearchParams(location.search).get('s') : .1;   // เปิดเว็บมาเริ่มที่ความเร็ว "ช้า" (ครูขอ)
 const setPlaying = p => { playing = p; $('play').textContent = $('tPlay').textContent = p ? '⏸' : '▶'; };
 // โหมดสด: ดูวันนี้ (วันจันทร์–ศุกร์) → นาฬิกาเดินตามเวลาจริง ข้อมูลจริงอัปเดตเองทุก 1 นาที · แตะเลื่อนเวลา/เล่น/ความเร็ว = ออกไปโหมดจำลอง · ⟲ กลับมาสด
-const realMin = () => { const n = new Date(); return n.getHours()*60 + n.getMinutes() + n.getSeconds()/60; };
-const canLive = () => !PAST && new Date().getDay() === day + 1;
+const realMin = () => { const n = bkkNow(); return n.getHours()*60 + n.getMinutes() + n.getSeconds()/60; };
+// วันเสาร์–อาทิตย์ (เวลาไทย) → เปิดเว็บมาเป็นเวลาจริงของวันหยุด โรงเรียนว่าง · กดวันในแถบ = ดูข้อมูลจริงของวันนั้นในสัปดาห์ที่ผ่านมา · ▶/เลื่อนเวลา = ดูจำลองวันเรียน
+const holidayNow = () => [0, 6].includes(bkkNow().getDay());
+let dayPicked = new URLSearchParams(location.search).has('d');
+const canLive = () => !PAST && (holidayNow() ? !dayPicked : bkkNow().getDay() === day + 1);
 let live = false;
+// สถานะเวลาจริงตอนนี้: holiday = วันหยุด · before = ก่อน 05:55 · after = หลัง 16:40 · null = ในเวลาเรียน (หรือไม่ได้ดูสด)
+const offKind = () => !live ? null : holidayNow() ? 'holiday' : realMin() < 355 ? 'before' : realMin() > 1000 ? 'after' : null;
+// นาทีของฉากเมื่อดูสด: ในเวลาเรียน = เวลาจริง · นอกเวลา/วันหยุด = ช่วงที่ไม่มีคนในโรงเรียน (เช้ามืด 05:55 หรือหลังเลิก 16:40)
+const sceneMin = () => { const r = realMin(); return holidayNow() ? (r < 720 ? 355 : 1000) : Math.min(1000, Math.max(355, r)); };
+const OFF_TXT = {holiday: ['● วันหยุด', 'วันหยุด ไม่มีการเรียนการสอน'], before: ['● ก่อนเข้าเรียน', 'ยังไม่ถึงเวลาเข้าเรียน · ประตูเปิด 06:00'], after: ['● เลิกเรียนแล้ว', 'เลิกเรียนแล้ว · นักเรียนกลับบ้านแล้ว']};
 // ป้ายบนแถบ: ● RealTime = สด · ย้อนหลัง = วันที่ย้อนหลังหรือเลื่อนเวลาของวันนี้ · จำลอง = วันอื่นที่ไม่มีวันที่จริง
-const isToday = () => !PAST && new Date().getDay() === day + 1;
-const viewDate = () => PAST || (isToday() ? ymd(new Date()) : null);
+const isToday = () => !PAST && bkkNow().getDay() === day + 1;
+const viewDate = () => PAST || (isToday() ? ymd(bkkNow()) : null);
 let badgeK = '';
-function badgeUp(){ const bd = document.querySelector('#top .tclock .badge'), k = live ? 'live' : viewDate() ? 'past' : 'sim'; if (k === badgeK) return; badgeK = k;
-  bd.textContent = {live: '● RealTime', past: 'ย้อนหลัง', sim: 'จำลอง'}[k]; bd.classList.toggle('live', k === 'live'); }
-function dayLabel(){ const v = viewDate(); return `<span class="dn">วัน${DAYS[day]} </span>` + (v ? `<small>${new Date(v + 'T12:00:00').toLocaleDateString('th-TH', {day: 'numeric', month: 'short', year: '2-digit'})}</small>` : ''); }
+function badgeUp(){ const bd = document.querySelector('#top .tclock .badge'), o = offKind(), k = o || (live ? 'live' : viewDate() ? 'past' : 'sim'); if (k === badgeK) return; badgeK = k;
+  bd.textContent = o ? OFF_TXT[o][0] : {live: '● RealTime', past: 'ย้อนหลัง', sim: 'จำลอง'}[k]; bd.classList.toggle('live', k === 'live' || !!o); bd.classList.toggle('off', !!o);
+  const hol = live && holidayNow(); [...$('days').children].filter(x => x.tagName === 'BUTTON').forEach((x, j) => x.className = !hol && j === day ? 'on' : '');   // วันหยุด: ไม่ไฮไลต์วันเรียนวันไหน
+  document.querySelector('#top .tclock').title = o ? `เวลาจริงตอนนี้ (เวลาไทย) · ${OFF_TXT[o][1]} · กดวันในแถบล่างเพื่อดูข้อมูลจริงของวันเรียน หรือ ▶ เพื่อดูจำลอง`
+    : live ? 'เวลาจริงตอนนี้ (เวลาไทย) · ข้อมูลจริงอัปเดตทุก 1 นาที' : 'เวลานี้เป็นเวลาจำลอง ไม่ใช่เวลาจริง · กด ⟲ เพื่อกลับไปดูเวลาจริง'; }
+function dayLabel(){ if (live && holidayNow()) { const n = bkkNow(); return `<span class="dn">วัน${WEEK_TH[n.getDay()]} </span><small>${n.toLocaleDateString('th-TH', {day: 'numeric', month: 'short', year: '2-digit'})}</small>`; }
+  const v = viewDate(); return `<span class="dn">วัน${DAYS[day]} </span>` + (v ? `<small>${new Date(v + 'T12:00:00').toLocaleDateString('th-TH', {day: 'numeric', month: 'short', year: '2-digit'})}</small>` : ''); }
 function setLive(on){
-  live = !!on && canLive(); const tc = document.querySelector('#top .tclock'), bd = tc.querySelector('.badge');
+  live = !!on && canLive(); badgeK = '';
+  slider.setAttribute('aria-label', live ? 'เวลาจริง (เลื่อนเพื่อดูจำลอง)' : 'เวลาจำลอง');
+  if (live) { setPlaying(true); simMin = sceneMin(); slider.value = simMin; }
   badgeUp();
-  tc.title = live ? 'เวลาจริงตอนนี้ · ข้อมูลจริงอัปเดตทุก 1 นาที (นอกเวลา 05:55–16:40 แสดงช่วงที่ใกล้ที่สุด)' : 'เวลานี้เป็นเวลาจำลอง ไม่ใช่เวลาจริง · กด ⟲ เพื่อกลับไปดูสด';
-  slider.setAttribute('aria-label', live ? 'เวลาจริง (เลื่อนเพื่อดูย้อน)' : 'เวลาจำลอง');
-  if (live) { setPlaying(true); simMin = Math.min(1000, Math.max(355, realMin())); slider.value = simMin; }
 }
 $('play').onclick = $('tPlay').onclick = () => { setLive(false); setPlaying(!playing); };
 // ⟲ ดูวันนี้ในเวลาเรียน → กลับมาที่เวลาปัจจุบันแล้วเล่นต่อ · นอกนั้นกลับเวลาเริ่มต้นของวันจำลอง
-const nowLive = () => { const n = new Date(), m = n.getHours()*60 + n.getMinutes(); return !PAST && n.getDay() === day + 1 && m >= 360 && m <= 1000 ? m : null; };
+const nowLive = () => { const n = bkkNow(), m = n.getHours()*60 + n.getMinutes(); return !PAST && n.getDay() === day + 1 && m >= 360 && m <= 1000 ? m : null; };
 $('tReset').onclick = () => { if (canLive()) { setLive(true); update(true); return; } const m = nowLive(); simMin = m ?? +slider.min; slider.value = simMin; setPlaying(m != null); update(true); };
 slider.oninput = () => { setLive(false); simMin = +slider.value; update(); };
 if (!new URLSearchParams(location.search).get('t') || new URLSearchParams(location.search).get('live')) setLive(true);
@@ -3462,26 +3476,27 @@ for (const [lab,m] of [['รถมาส่ง',440],['ทำเวร',450],['�
 }
 
 for (const [i,d] of DAYS.entries()) {
-  const b = document.createElement('button'); b.textContent = d.replace('พฤหัสบดี','พฤหัส'); b.className = i===day?'on':'';
-  b.onclick = () => { if (i === day) return;
+  const b = document.createElement('button'); b.textContent = d.replace('พฤหัสบดี','พฤหัส'); b.className = i===day && !(live && holidayNow()) ? 'on' : '';
+  b.onclick = () => { if (live && holidayNow()) { const d = bkkNow(); d.setDate(d.getDate() + i + 1 - (d.getDay() || 7)); location.search = `?date=${ymd(d)}`; return; }   // วันหยุด: กดวัน = ข้อมูลจริงของวันนั้นในสัปดาห์ที่ผ่านมา
+    if (i === day) return;
     // ดูวันจริงอยู่ (วันนี้/ย้อนหลัง) → กดวันอื่นในสัปดาห์เดียวกัน = ไปวันที่จริงของวันนั้น (ถ้ายังไม่ถึง = จำลอง)
     const base = viewDate(); if (base) { const d = new Date(base + 'T12:00:00'); d.setDate(d.getDate() + i - day); const v = ymd(d);
-      if (v < ymd(new Date())) { location.search = `?date=${v}`; return; } if (v === ymd(new Date())) { location.search = ''; return; } }
-    setLive(false); const k = TEACHERS.find(t => t.model === 'atto3'), re = dutyOn(i) !== dutyOn(day) || (k && (dutyOn(i) === k) !== (dutyOn(day) === k)); day = i; if (re || PAST) try { location.search = `?d=${i+1}&t=${Math.round(simMin)}`; } catch (e) {}   // เวลามา-กลับของรถครูเวรต่างกันตามวัน (ครูเวรกลับหลังนักเรียนคนสุดท้าย) ต้องคำนวณการจราจรใหม่
+      if (v < ymd(bkkNow())) { location.search = `?date=${v}`; return; } if (v === ymd(bkkNow())) { location.search = ''; return; } }
+    dayPicked = true; setLive(false); const k = TEACHERS.find(t => t.model === 'atto3'), re = dutyOn(i) !== dutyOn(day) || (k && (dutyOn(i) === k) !== (dutyOn(day) === k)); day = i; if (re || PAST) try { location.search = `?d=${i+1}&t=${Math.round(simMin)}`; } catch (e) {}   // เวลามา-กลับของรถครูเวรต่างกันตามวัน (ครูเวรกลับหลังนักเรียนคนสุดท้าย) ต้องคำนวณการจราจรใหม่
     [...$('days').children].filter(x => x.tagName === 'BUTTON').forEach((x,j)=>x.className = j===i?'on':''); update(true); };
   $('days').appendChild(b);
 }
 // เลือกวันที่ย้อนหลัง: โหลดหน้าใหม่พร้อม ?date= (ข้อมูลจริงของวันนั้นจาก SIS/สารบรรณ) · ปุ่ม "วันนี้" กลับมาดูสด
 { const w = document.createElement('span'); w.className = 'pastd';
   const inp = document.createElement('input'); inp.type = 'date'; inp.id = 'pastDate'; inp.title = 'ดูข้อมูลจริงย้อนหลัง (วันจันทร์–ศุกร์)'; inp.setAttribute('aria-label', 'เลือกวันที่ย้อนหลัง');
-  const y = new Date(); y.setDate(y.getDate() - 1); inp.max = ymd(y); if (PAST) inp.value = PAST;
+  const y = bkkNow(); y.setDate(y.getDate() - 1); inp.max = ymd(y); if (PAST) inp.value = PAST;
   const pick = el => () => { const v = el.value, wd = v && new Date(v + 'T12:00:00').getDay(); if (!v) return;
-    if (v === ymd(new Date())) { if (PAST) location.search = ''; else el.value = viewDate() || ''; return; }
-    if (v > ymd(new Date())) { el.value = viewDate() || ''; return; }
+    if (v === ymd(bkkNow())) { if (PAST) location.search = ''; else el.value = viewDate() || ''; return; }
+    if (v > ymd(bkkNow())) { el.value = viewDate() || ''; return; }
     if (wd < 1 || wd > 5) { alert('วันที่เลือกเป็นวันเสาร์–อาทิตย์ ไม่มีการเรียนการสอน'); el.value = viewDate() || ''; return; }
     location.search = `?date=${v}`; };
   inp.onchange = pick(inp);
-  const td = $('tDate'); td.max = ymd(new Date()); td.value = viewDate() || ''; td.onchange = pick(td); td.onclick = () => { try { td.showPicker(); } catch (e) {} };   // กดวัน/วันที่บนแถบบน → เลือกวันที่ย้อนหลังได้เลย (เลือกวันนี้ = กลับมาดูสด)
+  const td = $('tDate'); td.max = ymd(bkkNow()); td.value = viewDate() || ''; td.onchange = pick(td); td.onclick = () => { try { td.showPicker(); } catch (e) {} };   // กดวัน/วันที่บนแถบบน → เลือกวันที่ย้อนหลังได้เลย (เลือกวันนี้ = กลับมาดูสด)
   w.append('📅 ', inp);
   if (PAST) { const t = document.createElement('button'); t.textContent = 'วันนี้'; t.title = 'กลับไปดูข้อมูลสดของวันนี้'; t.onclick = () => { location.search = ''; }; w.append(t); }
   $('days').appendChild(w); }
@@ -3496,6 +3511,9 @@ $('tSpeed').onchange = () => setSpeed(+$('tSpeed').value);
 $('tDash').onclick = () => openDash();
 // แผงสถานะกิจกรรม: ทำอะไร ที่ไหน ช่วงเวลาไหน วิชา ครูผู้รับผิดชอบ จำนวนนักเรียน และแหล่งข้อมูล
 function renderActivity(m){
+  const off = offKind(); if (off) { const n = bkkNow();
+    $('tt').innerHTML = `<div class="h" style="margin-bottom:4px">ตอนนี้ · วัน${WEEK_TH[n.getDay()]} ${fmt(realMin())} น. (เวลาจริง)</div><ul class="act"><li><b class="c">🏫</b><div><b>${OFF_TXT[off][1]}</b><small>${off === 'holiday' ? 'ในโรงเรียนไม่มีนักเรียนและครู' : off === 'before' ? 'นักเรียนเริ่มมาถึง 06:00 · เข้าแถว 08:00' : 'กิจกรรมของวันนี้จบแล้ว'}</small><small>อยากดูวันเรียน: กดวันในแถบล่าง = ข้อมูลจริงของวันนั้น${off === 'holiday' ? 'ในสัปดาห์ที่ผ่านมา' : ''} · กด ▶ หรือเลื่อนเวลา = ดูจำลอง</small></div></li></ul>`;
+    return; }
   const [t0, phase, where] = phaseAt(m), i = ROUTINE.findIndex(r => r[0] === t0), t1 = ROUTINE[i + 1]?.[0] ?? 1000, span = `${fmt(t0)}–${fmt(t1)}`;
   const nStu = c => { const [, n, b] = CLASSES.find(x => x[0] === c); return `${n} คน (ชาย ${b} หญิง ${n - b}) ${srcB('ver')}`; };
   const tea = l => l.tea === 'ครูทุกคน' || l.tea === 'ครูอนุบาล' ? l.tea : fullName('ครู' + l.tea) + (l.co?.length ? ' + ' + l.co.map(t => fullName('ครู' + t)).join(', ') : '');
@@ -3509,13 +3527,13 @@ function renderActivity(m){
     <div class="actnote">ตำแหน่งตามตารางไม่ใช่ตำแหน่งจริงของบุคคล · ผลเช็กชื่อไม่ได้ยืนยันว่าอยู่ห้องใดตอนนี้</div>`;
 }
 function update(force){
-  const m = simMin, key = Math.floor(m) + '';
+  const m = simMin, key = Math.floor(m) + (live ? '|' + Math.floor(realMin()) : '');   // ดูสด: นาฬิกาเดินตามเวลาจริงแม้ฉากหยุดอยู่ (วันหยุด/นอกเวลา)
   if (!force && key === lastKey) return; lastKey = key;
   const [, phase, where] = phaseAt(m);
-  $('clock').textContent = $('tTime').textContent = fmt(live ? realMin() : m); { const h = dayLabel(); if ($('tDay').dataset.h !== h) { $('tDay').innerHTML = $('tDay').dataset.h = h; } } badgeUp(); const st = phaseAt(m)[0], nx = ROUTINE.find(r => r[0] > m); $('phase').textContent = typeof where === 'number' ? `${phase} · เหลือ ${Math.ceil(nx[0]-m)} นาที` : phase;
-  const pres = present(m), late = pres.filter(s => s.scan > LATE).length;
-  $('kIn').textContent = pres.length; $('kOut').textContent = STUDENTS.length - pres.length; $('kLate').textContent = late;
-  $('kT').textContent = `${TREAL ? TREAL.filter(t=>t<=m).length : TEACHERS.filter(t=>t.scan<=m).length}/${T_TOTAL}`;
+  $('clock').textContent = $('tTime').textContent = fmt(live ? realMin() : m); { const h = dayLabel(); if ($('tDay').dataset.h !== h) { $('tDay').innerHTML = $('tDay').dataset.h = h; } } badgeUp(); const st = phaseAt(m)[0], nx = ROUTINE.find(r => r[0] > m); const off = offKind(); $('phase').textContent = off ? OFF_TXT[off][1] : typeof where === 'number' ? `${phase} · เหลือ ${Math.ceil(nx[0]-m)} นาที` : phase;
+  const hol = off === 'holiday', pres = hol ? [] : present(m), late = pres.filter(s => s.scan > LATE).length;   // วันหยุด: ไม่มีการมาเรียน ไม่แสดงตัวเลขจำลอง
+  $('kIn').textContent = hol ? '–' : pres.length; $('kOut').textContent = hol ? '–' : STUDENTS.length - pres.length; $('kLate').textContent = hol ? '–' : late;
+  $('kT').textContent = hol ? '–' : `${TREAL ? TREAL.filter(t=>t<=m).length : TEACHERS.filter(t=>t.scan<=m).length}/${T_TOTAL}`;
   if (TREAL) { const mt = tMethods(m); $('kT').title = `ลงเวลามาผ่านมือถือจริง (ไม่แสดงชื่อ)${mt ? ' · ' + mt : ''} · เวลากลับเป็นค่าตามตาราง (ไม่มีลงเวลากลับ)`; $('kTm').textContent = mt; }
   $('cls').innerHTML = CLASSES.map(([c,n]) => {
     const p = pres.filter(s=>s.cls===c), l = p.filter(s=>s.scan>LATE).length;
@@ -3524,7 +3542,7 @@ function update(force){
   const cnt = {}; for (const s of STUDENTS) if (s.mode) cnt[s.mode] = (cnt[s.mode]||0) + 1;
   const tc = TEACHERS.filter(t=>t.mode==='car').length;
   $('travel').innerHTML = `<div style="margin-top:6px;font-weight:700">การเดินทางของนักเรียน</div>` + Object.entries(MODES).map(([k,[th,ic]]) => `<div class="row" style="grid-template-columns:22px 1fr 30px"><span>${ic}</span><span>${th}</span><span>${cnt[k]||0}</span></div>`).join('') + `<div style="color:var(--mute);font-size:10.5px;margin-top:2px">ครู: 🚗 ${tc} · 🛵 ${TEACHERS.length - tc}</div>`;
-  const seen = SCANS.filter(s => s.t <= m);
+  const seen = hol ? [] : SCANS.filter(s => s.t <= m);
   $('scanN').textContent = `${seen.length} ครั้ง`;
   $('feed').innerHTML = seen.slice(-5).reverse().map(s => {
     const lt = s.cls !== 'ครู' && s.t > LATE;
@@ -4613,7 +4631,7 @@ $('legend').innerHTML = Object.values(BSTAT).map(([t, c]) => `<span style="--s:$
   if (!FEED && DataAdapter.status === 'empty') md.classList.add('sis');
   md.title = (FEED ? `ข้อมูลจริงจาก${SREAL ? ' BANKHUM SIS (สแกนหน้านักเรียน)' : ''}${SREAL && TREAL ? ' และ' : ''}${TREAL ? ' ระบบลงเวลาครูผ่านมือถือ (ไม่แสดงชื่อ)' : ''} (${FEED.date}) · อัปเดต ${FEED.fetched} · ส่วนอื่นเป็นข้อมูลตามตาราง/จำลอง` : 'ทุกอย่างบนแผนที่เป็นข้อมูลจำลองหรือตามตารางเรียน ไม่ใช่ตำแหน่งจริงของบุคคล') + (DataAdapter.message ? '\nสถานะ SIS: ' + DataAdapter.message : ''); }
 // ดึง /sim-feed ใหม่ทุก 1 นาที: ถ้ามีครูลงเวลาหรือนักเรียนสแกนเพิ่ม โหลดหน้าใหม่โดยคงเวลาจำลองและความเร็วเดิม (เปิดหน้าทิ้งไว้ก็อัปเดตเอง)
-{ const wd = new Date().getDay(), sig = d => `${+d?.teachers?.scanned || 0}|${(d?.scans || []).length}`, base = sig(FEED);
+{ const wd = bkkNow().getDay(), sig = d => `${+d?.teachers?.scanned || 0}|${(d?.scans || []).length}`, base = sig(FEED);
   if (!PAST && wd >= 1 && wd <= 5 && day === wd - 1) setInterval(async () => {
     try { const r = await fetch('/sim-feed', {cache: 'no-store'}), d = await r.json(); if (!r.ok || !d.ok || sig(d) === base) return;
       const q = new URLSearchParams(location.search); if (live) { q.delete('t'); q.delete('s'); q.set('live', 1); } else { q.delete('live'); q.set('t', Math.round(simMin)); q.set('s', speed); } location.replace('?' + q); } catch (e) {}
@@ -4774,7 +4792,7 @@ function frame(){
   requestAnimationFrame(frame);
   if (glLost || document.hidden) return;
   const dt = Math.min(clock.getDelta(), .5), t = (performance.now()-t0)/1000;
-  if (live) { const m = Math.min(1000, Math.max(355, realMin())); if (Math.abs(m - simMin) > .004) { simMin = m; slider.value = m; update(); } }
+  if (live) { const m = sceneMin(); if (Math.abs(m - simMin) > .004) { simMin = m; slider.value = m; } update(); }
   else if (playing) { simMin += dt * speed; if (simMin > 1000) simMin = 355; slider.value = simMin; update(); }
   const ang = view.touched ? view.yaw : (view.yaw = Math.PI/4 + Math.sin(t*0.08)*0.25);
   cam.position.set(target.x+Math.sin(ang)*150, 120, target.z+Math.cos(ang)*150); cam.lookAt(target);
@@ -4805,9 +4823,10 @@ const ATM = {
 const atmCur = {sunC: new THREE.Color(), skyC: new THREE.Color(), gndC: new THREE.Color(), bg0: new THREE.Color(), bg1: new THREE.Color()};
 // ตามเวลาจำลอง: 05:55 เช้า → 08:00 กลางวัน → 15:00 กลางวัน → 16:30 เย็น
 const AUTO_KEYS = [[355, 'morning'], [480, 'day'], [900, 'day'], [1000, 'evening']];
-function atmBlend(m){
-  let a = AUTO_KEYS[0], b = AUTO_KEYS[AUTO_KEYS.length - 1];
-  for (let i = 0; i < AUTO_KEYS.length - 1; i++) if (m >= AUTO_KEYS[i][0] && m <= AUTO_KEYS[i+1][0]) { a = AUTO_KEYS[i]; b = AUTO_KEYS[i+1]; break; }
+const REAL_KEYS = [[0, 'night'], [330, 'night'], [400, 'morning'], [480, 'day'], [960, 'day'], [1050, 'evening'], [1120, 'night'], [1440, 'night']];   // ทั้งวัน 00:00–24:00
+function atmBlend(m, K = AUTO_KEYS){
+  let a = K[0], b = K[K.length - 1];
+  for (let i = 0; i < K.length - 1; i++) if (m >= K[i][0] && m <= K[i+1][0]) { a = K[i]; b = K[i+1]; break; }
   const f = b[0] > a[0] ? THREE.MathUtils.clamp((m - a[0])/(b[0] - a[0]), 0, 1) : 0;
   return [ATM[a[1]], ATM[b[1]], f];
 }
@@ -4949,7 +4968,7 @@ function animLook(dt, t){
   }
   if (spin || autoTour) { view.touched = true; if (!fly || autoTour) view.yaw += dt*(autoTour ? .05 : .18); if (fly && autoTour) fly.yaw += dt*.05; }
   // แสง
-  if (LOOK.mode === 'auto') { const [a, b, f] = atmBlend(simMin); atmApplyPreset(a, b, f); }
+  if (LOOK.mode === 'auto') { const o = offKind(), [a, b, f] = o ? atmBlend(realMin(), REAL_KEYS) : atmBlend(simMin); atmApplyPreset(a, b, f); }   // นอกเวลาเรียน/วันหยุด: แสงตามเวลาจริง (ค่ำ-กลางคืนเปิดไฟ)
   const rainK = LOOK.rain ? LOOK.rainD : 0, dim = 1 - .45*rainK;
   const az = THREE.MathUtils.degToRad(LOOK.az), el = THREE.MathUtils.degToRad(LOOK.el);
   sunDir.set(Math.sin(az)*Math.cos(el), Math.sin(el), Math.cos(az)*Math.cos(el));
