@@ -3893,7 +3893,8 @@ const CN_SEATS = (() => { const out = [];   // ที่นั่งรอบโ
   return out; })();
 const canteenSeat = i => { const s = CN_SEATS[((i % CN_SEATS.length) + CN_SEATS.length) % CN_SEATS.length]; return {p: new THREE.Vector3(s.x, 0, s.z), pose: 'sit', yaw: s.yaw}; };
 // ไปเข้าห้องน้ำหลังกินข้าว (ราว 1 ใน 3 ของแต่ละห้อง ช่วงก่อนออกไปเล่น) · ชายไปที่ปัสสาวะ/ส้วมชายด้านหลัง หญิงไปห้องส้วมหญิงฝั่งลาน
-const wcVisit = (a, m) => { const s = LUNCH_START[a.cls]; if (s == null || isKG(a.cls) || a.cls === 'ป.1' || a.cls === 'ป.2') return false;   // ป.1–2 ใช้ห้องน้ำหลังบ้านพักครู const e = 21 + (a.ref.no % 3);
+const wcVisit = (a, m) => { const s = LUNCH_START[a.cls]; if (s == null || isKG(a.cls) || a.cls === 'ป.1' || a.cls === 'ป.2') return false;   // ป.1–2 ใช้ห้องน้ำหลังบ้านพักครู
+  const e = 21 + (a.ref.no % 3);
   return (a.ref.no*7 + a.cls.length) % 3 === 0 && m >= s + e && m < s + e + 3; };
 function wcTarget(a){
   const k = a.ref.no + CLASSES.findIndex(([c]) => c === a.cls)*3;
